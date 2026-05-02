@@ -41,6 +41,9 @@ if (Astro.request.method === "POST") {
         ""
       )}`;
       const uploadsDir = path.join(process.cwd(), "public", "uploads");
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
       const filePath = path.join(uploadsDir, fileName);
 
       // 2. Guardar el nuevo archivo
