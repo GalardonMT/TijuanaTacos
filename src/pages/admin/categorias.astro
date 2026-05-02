@@ -1,0 +1,230 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import db from "../../lib/db.js";
+
+let message = "";
+let isError = false;
+
+if (Astro.request.method === "POST") {
+  try {
+    const data = await Astro.request.formData();
+    const action = data.get("action")?.toString();
+
+    if (action === "add") {
+      const name = data.get("name")?.toString().trim();
+      if (name) {
+        db.prepare("INSERT INTO categories (name) VALUES (?)").run(name);
+        return Astro.redirect("/admin/categorias?msg=added");
+      } else {
+        isError = true;
+        message = "El nombre de la categoría es obligatorio.";
+      }
+    } else if (action === "edit") {
+      const id = data.get("id")?.toString();
+      const name = data.get("name")?.toString().trim();
+      if (id && name) {
+        db.prepare("UPDATE categories SET name = ? WHERE id = ?").run(name, id);
+        return Astro.redirect("/admin/categorias?msg=updated");
+      }
+    } else if (action === "delete") {
+      const id = data.get("id")?.toString();
+      if (id) {
+        // Al eliminar una categoría, quitamos la referencia en los menús que la usaban
+        db.prepare(
+          "UPDATE menus SET category_id = NULL WHERE category_id = ?"
+        ).run(id);
+        db.prepare("DELETE FROM categories WHERE id = ?").run(id);
+        return Astro.redirect("/admin/categorias?msg=deleted");
+      }
+    }
+  } catch (error) {
+    console.error(error);
+    isError = true;
+    message = "Ocurrió un error al procesar la solicitud.";
+  }
+}
+
+const msgParam = Astro.url.searchParams.get("msg");
+if (msgParam === "added") message = "Categoría creada con éxito.";
+if (msgParam === "updated") message = "Categoría actualizada con éxito.";
+if (msgParam === "deleted") message = "Categoría eliminada correctamente.";
+
+const categories = db
+  .prepare("SELECT * FROM categories ORDER BY created_at DESC")
+  .all();
+---
+
+<Layout title="Categorías - Panel de Administración">
+  <main
+    class="min-h-screen bg-gray-900 pt-24 pb-12 px-4 sm:px-6 lg:px-8 text-gray-100"
+  >
+    <div class="max-w-4xl mx-auto">
+      <div class="flex items-center justify-between mb-8">
+        <div class="flex items-center gap-4">
+          <a
+            href="/admin"
+            class="text-tijuana-yellow hover:text-amber-500 transition-colors flex items-center gap-2"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-5 w-5"
+              viewBox="0 0 20 20"
+              fill="currentColor"
+            >
+              <path
+                fill-rule="evenodd"
+                d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z"
+                clip-rule="evenodd"></path>
+            </svg>
+            Volver al Menú
+          </a>
+        </div>
+        <h1 class="text-3xl font-bold text-white">Gestionar Categorías</h1>
+      </div>
+
+      {
+        message && (
+          <div
+            class={`p-4 rounded-md mb-8 flex justify-between items-center ${
+              isError
+                ? "bg-red-500/20 text-red-200 border border-red-500/50"
+                : "bg-green-500/20 text-green-200 border border-green-500/50"
+            }`}
+          >
+            <span>{message}</span>
+            <button type="button" onclick="this.parentElement.style.display='none'" class="text-current opacity-70 hover:opacity-100 transition-opacity focus:outline-none ml-4">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+              </svg>
+            </button>
+          </div>
+        )
+      }
+
+      <!-- Formulario para agregar -->
+      <div
+        class="bg-gray-800 rounded-xl p-6 shadow-xl mb-12 border border-gray-700"
+      >
+        <h2 class="text-2xl font-semibold text-tijuana-yellow mb-6">
+          Nueva Categoría
+        </h2>
+        <form method="POST" class="flex gap-4 items-end">
+          <input type="hidden" name="action" value="add" />
+          <div class="flex-1">
+            <label for="name" class="block text-sm font-medium text-gray-300"
+              >Nombre de la Categoría</label
+            >
+            <input
+              type="text"
+              name="name"
+              id="name"
+              required
+              class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              placeholder="Ej. Tacos, Bebidas, Promos"
+            />
+          </div>
+          <button
+            type="submit"
+            class="py-2.5 px-6 border border-transparent rounded-md shadow-sm text-sm font-bold text-black bg-tijuana-yellow hover:bg-amber-500 focus:outline-none transition-colors h-11"
+          >
+            Guardar
+          </button>
+        </form>
+      </div>
+
+      <!-- Lista de Categorías -->
+      <div>
+        <h2 class="text-2xl font-semibold text-white mb-6">
+          Categorías Actuales ({categories.length})
+        </h2>
+
+        {
+          categories.length === 0 ? (
+            <p class="text-gray-400">Aún no has creado categorías.</p>
+          ) : (
+            <div class="overflow-x-auto bg-gray-800 rounded-xl shadow-xl border border-gray-700">
+              <table class="min-w-full divide-y divide-gray-700">
+                <thead class="bg-gray-900/50">
+                  <tr>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Nombre
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-right text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Acciones
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-700">
+                  {categories.map((cat) => (
+                    <tr class="hover:bg-gray-700/50">
+                      <td class="px-6 py-4">
+                        <div class="text-sm font-medium text-white">
+                          {cat.name}
+                        </div>
+                      </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <button
+                          type="button"
+                          class="text-tijuana-yellow hover:text-amber-500 transition-colors mr-4"
+                          onclick={`
+                          const newName = prompt('Editar nombre de la categoría:', '${cat.name}');
+                          if (newName && newName.trim() !== '' && newName !== '${cat.name}') {
+                            document.getElementById('edit-id-${cat.id}').value = '${cat.id}';
+                            document.getElementById('edit-name-${cat.id}').value = newName.trim();
+                            document.getElementById('edit-form-${cat.id}').submit();
+                          }
+                        `}
+                        >
+                          Editar
+                        </button>
+
+                        <form
+                          id={`edit-form-${cat.id}`}
+                          method="POST"
+                          class="hidden"
+                        >
+                          <input type="hidden" name="action" value="edit" />
+                          <input
+                            type="hidden"
+                            name="id"
+                            id={`edit-id-${cat.id}`}
+                          />
+                          <input
+                            type="hidden"
+                            name="name"
+                            id={`edit-name-${cat.id}`}
+                          />
+                        </form>
+
+                        <form
+                          method="POST"
+                          class="inline"
+                          onsubmit="return confirm('¿Eliminar categoría? Los menús asociados no se borrarán, pero perderán esta categoría.');"
+                        >
+                          <input type="hidden" name="action" value="delete" />
+                          <input type="hidden" name="id" value={cat.id} />
+                          <button
+                            type="submit"
+                            class="text-tijuana-red hover:text-red-700 transition-colors"
+                          >
+                            Eliminar
+                          </button>
+                        </form>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  </main>
+</Layout>

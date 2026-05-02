@@ -1,0 +1,550 @@
+---
+import Layout from "../../layouts/Layout.astro";
+import db from "../../lib/db.js";
+import fs from "fs";
+import path from "path";
+
+// Procesar el formulario si es una petición POST
+let message = "";
+let isError = false;
+
+if (Astro.request.method === "POST") {
+  try {
+    const data = await Astro.request.formData();
+    const action = data.get("action")?.toString();
+
+    if (action === "delete") {
+      const id = data.get("id")?.toString();
+      if (id) {
+        const menu = db
+          .prepare("SELECT image_url FROM menus WHERE id = ?")
+          .get(id);
+        if (menu && menu.image_url) {
+          const filePath = path.join(process.cwd(), "public", menu.image_url);
+          if (fs.existsSync(filePath)) {
+            fs.unlinkSync(filePath);
+          }
+        }
+        db.prepare("DELETE FROM menus WHERE id = ?").run(id);
+        return Astro.redirect("/admin?msg=deleted");
+      }
+    } else if (action === "toggle_featured") {
+      const id = data.get("id")?.toString();
+      if (id) {
+        const menu = db
+          .prepare("SELECT is_featured FROM menus WHERE id = ?")
+          .get(id);
+        if (menu) {
+          if (menu.is_featured === 0 || menu.is_featured === null) {
+            const featuredCount = db
+              .prepare(
+                "SELECT COUNT(*) as count FROM menus WHERE is_featured = 1"
+              )
+              .get().count;
+            if (featuredCount >= 3) {
+              return Astro.redirect("/admin?msg=limit_reached");
+            } else {
+              db.prepare("UPDATE menus SET is_featured = 1 WHERE id = ?").run(
+                id
+              );
+              return Astro.redirect("/admin?msg=featured");
+            }
+          } else {
+            db.prepare("UPDATE menus SET is_featured = 0 WHERE id = ?").run(id);
+            return Astro.redirect("/admin?msg=unfeatured");
+          }
+        }
+      }
+    } else {
+      const name = data.get("name")?.toString();
+      const description = data.get("description")?.toString() || "";
+      const price = parseFloat(data.get("price")?.toString() || "0");
+      const categoryIdStr = data.get("category_id")?.toString();
+      const category_id = categoryIdStr ? parseInt(categoryIdStr) : null;
+      const photo = data.get("photo") as File | null;
+
+      let imageUrl = null;
+
+      if (photo && photo.size > 0) {
+        const fileName = `${Date.now()}-${photo.name.replace(
+          /[^a-zA-Z0-9.]/g,
+          ""
+        )}`;
+        const uploadsDir = path.join(process.cwd(), "public", "uploads");
+        const filePath = path.join(uploadsDir, fileName);
+
+        const buffer = Buffer.from(await photo.arrayBuffer());
+        fs.writeFileSync(filePath, buffer);
+
+        imageUrl = `/uploads/${fileName}`;
+      }
+
+      const stmt = db.prepare(`
+        INSERT INTO menus (name, description, price, image_url, category_id) 
+        VALUES (?, ?, ?, ?, ?)
+      `);
+
+      stmt.run(name, description, price, imageUrl, category_id);
+      return Astro.redirect("/admin?msg=added");
+    }
+  } catch (error) {
+    console.error(error);
+    isError = true;
+    message = "Ocurrió un error al procesar la solicitud.";
+  }
+}
+
+// Check for success messages from redirect
+const msgParam = Astro.url.searchParams.get("msg");
+if (msgParam === "added") message = "¡Menú agregado con éxito!";
+if (msgParam === "deleted") message = "Menú eliminado correctamente.";
+if (msgParam === "updated") message = "¡Menú actualizado con éxito!";
+if (msgParam === "featured") message = "Menú marcado como destacado.";
+if (msgParam === "unfeatured") message = "Menú quitado de destacados.";
+if (msgParam === "limit_reached") {
+  message = "Error: Ya tienes 3 menús destacados. Debes desmarcar uno primero.";
+  isError = true;
+}
+
+// Obtener todos los menús para mostrarlos en la tabla
+const menus = db
+  .prepare(
+    `
+  SELECT menus.*, categories.name as category_name 
+  FROM menus 
+  LEFT JOIN categories ON menus.category_id = categories.id 
+  ORDER BY menus.created_at DESC
+`
+  )
+  .all();
+
+const categories = db
+  .prepare("SELECT * FROM categories ORDER BY name ASC")
+  .all();
+---
+
+<Layout title="Panel de Administración - Tijuana Tacos">
+  <main
+    class="min-h-screen bg-gray-900 pt-24 pb-12 px-4 sm:px-6 lg:px-8 text-gray-100"
+  >
+    <div class="max-w-4xl mx-auto">
+      <div
+        class="flex flex-col md:flex-row md:items-center justify-between mb-8 gap-4"
+      >
+        <h1 class="text-4xl font-bold text-white">Panel de Administración</h1>
+        <div class="flex flex-col sm:flex-row gap-4">
+          <button
+            id="toggleFormBtn"
+            class="px-4 py-2 border-2 border-tijuana-yellow text-tijuana-yellow hover:bg-tijuana-yellow hover:text-black font-bold rounded-md shadow-sm transition-colors text-center"
+          >
+            + Agregar Producto
+          </button>
+          <a
+            href="/admin/categorias"
+            class="px-4 py-2 bg-tijuana-yellow hover:bg-amber-500 text-black font-bold rounded-md shadow-sm transition-colors text-center"
+          >
+            Gestionar Categorías
+          </a>
+        </div>
+      </div>
+
+      {
+        message && (
+          <div
+            class={`p-4 rounded-md mb-8 flex justify-between items-center ${
+              isError
+                ? "bg-red-500/20 text-red-200 border border-red-500/50"
+                : "bg-green-500/20 text-green-200 border border-green-500/50"
+            }`}
+          >
+            <span>{message}</span>
+            <button type="button" onclick="this.parentElement.style.display='none'" class="text-current opacity-70 hover:opacity-100 transition-opacity focus:outline-none ml-4">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+              </svg>
+            </button>
+          </div>
+        )
+      }
+
+      <!-- Formulario para agregar nuevo menú -->
+      <div
+        id="addProductContainer"
+        class="bg-gray-800 rounded-xl p-6 shadow-xl mb-12 border border-gray-700 hidden"
+      >
+        <div class="flex justify-between items-center mb-6">
+          <h2 class="text-2xl font-semibold text-tijuana-yellow">
+            Agregar Nuevo Menú
+          </h2>
+          <button
+            type="button"
+            id="closeFormBtn"
+            class="text-gray-400 hover:text-white transition-colors"
+            title="Cerrar formulario"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              class="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              ><path
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="2"
+                d="M6 18L18 6M6 6l12 12"></path>
+            </svg>
+          </button>
+        </div>
+
+        <form method="POST" enctype="multipart/form-data" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Nombre -->
+            <div>
+              <label for="name" class="block text-sm font-medium text-gray-300"
+                >Nombre del Plato *</label
+              >
+              <input
+                type="text"
+                name="name"
+                id="name"
+                required
+                class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+                placeholder="Ej. Tacos al Pastor"
+              />
+            </div>
+
+            <!-- Precio -->
+            <div>
+              <label for="price" class="block text-sm font-medium text-gray-300"
+                >Precio *</label
+              >
+              <input
+                type="number"
+                name="price"
+                id="price"
+                step="0.01"
+                required
+                class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+                placeholder="Ej. 5000"
+              />
+            </div>
+
+            <!-- Categoría -->
+            <div>
+              <label
+                for="category_id"
+                class="block text-sm font-medium text-gray-300"
+                >Categoría (Opcional)</label
+              >
+              <select
+                name="category_id"
+                id="category_id"
+                class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              >
+                <option value="">Sin categoría</option>
+                {
+                  categories.map((cat) => (
+                    <option value={cat.id}>{cat.name}</option>
+                  ))
+                }
+              </select>
+            </div>
+          </div>
+
+          <!-- Descripción -->
+          <div>
+            <label
+              for="description"
+              class="block text-sm font-medium text-gray-300">Descripción</label
+            >
+            <textarea
+              name="description"
+              id="description"
+              rows="3"
+              class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              placeholder="Ingredientes y detalles..."></textarea>
+          </div>
+
+          <!-- Foto -->
+          <div>
+            <label for="photo" class="block text-sm font-medium text-gray-300"
+              >Foto (Opcional)</label
+            >
+            <input
+              type="file"
+              name="photo"
+              id="photo"
+              accept="image/*"
+              class="mt-1 block w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-tijuana-yellow file:text-black hover:file:bg-amber-500"
+            />
+          </div>
+
+          <!-- Botón Enviar -->
+          <div class="pt-2">
+            <button
+              type="submit"
+              class="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-bold text-black bg-tijuana-yellow hover:bg-amber-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-tijuana-yellow transition-colors"
+            >
+              Guardar Menú
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Lista de Menús Existentes -->
+      <div>
+        <div
+          class="flex flex-col md:flex-row md:items-center justify-between mb-6 gap-4"
+        >
+          <h2 class="text-2xl font-semibold text-white">
+            Menús Actuales ({menus.length})
+          </h2>
+          <div class="flex flex-col sm:flex-row gap-4">
+            <input
+              type="text"
+              id="searchInputAdmin"
+              placeholder="Buscar menú..."
+              class="px-4 py-2 rounded-md bg-gray-800 border border-gray-700 text-white focus:border-tijuana-yellow focus:ring-tijuana-yellow w-full sm:w-auto"
+            />
+            <select
+              id="categoryFilterAdmin"
+              class="px-4 py-2 rounded-md bg-gray-800 border border-gray-700 text-white focus:border-tijuana-yellow focus:ring-tijuana-yellow w-full sm:w-auto"
+            >
+              <option value="all">Todas las categorías</option>
+              {
+                categories.map((cat) => (
+                  <option value={cat.id}>{cat.name}</option>
+                ))
+              }
+            </select>
+          </div>
+        </div>
+
+        {
+          menus.length === 0 ? (
+            <p class="text-gray-400">Aún no hay menús creados.</p>
+          ) : (
+            <div class="overflow-x-auto bg-gray-800 rounded-xl shadow-xl border border-gray-700">
+              <table class="min-w-full divide-y divide-gray-700">
+                <thead class="bg-gray-900/50">
+                  <tr>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Foto
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Nombre
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Categoría
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Precio
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-left text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Fecha
+                    </th>
+                    <th
+                      scope="col"
+                      class="px-6 py-3 text-right text-xs font-medium text-gray-400 uppercase tracking-wider"
+                    >
+                      Acciones
+                    </th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-gray-700">
+                  {menus.map((menu) => (
+                    <tr
+                      class="hover:bg-gray-700/50 menu-row-admin"
+                      data-name={menu.name.toLowerCase()}
+                      data-category={menu.category_id || ""}
+                    >
+                      <td class="px-6 py-4 whitespace-nowrap">
+                        {menu.image_url ? (
+                          <img
+                            src={menu.image_url}
+                            alt={menu.name}
+                            class="h-12 w-12 object-cover rounded-md"
+                          />
+                        ) : (
+                          <div class="h-12 w-12 bg-gray-700 rounded-md flex items-center justify-center text-gray-500">
+                            <svg
+                              xmlns="http://www.w3.org/2000/svg"
+                              width="24"
+                              height="24"
+                              viewBox="0 0 24 24"
+                              fill="none"
+                              stroke="currentColor"
+                              stroke-width="2"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                            >
+                              <rect
+                                width="18"
+                                height="18"
+                                x="3"
+                                y="3"
+                                rx="2"
+                                ry="2"
+                              />
+                              <circle cx="9" cy="9" r="2" />
+                              <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+                            </svg>
+                          </div>
+                        )}
+                      </td>
+                      <td class="px-6 py-4">
+                        <div class="text-sm font-medium text-white">
+                          {menu.name}
+                        </div>
+                        <div class="text-sm text-gray-400 truncate max-w-xs">
+                          {menu.description}
+                        </div>
+                      </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-400">
+                        {menu.category_name || "-"}
+                      </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-sm text-green-400 font-medium">
+                        ${menu.price.toLocaleString()}
+                      </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-400">
+                        {new Date(menu.created_at).toLocaleDateString()}
+                      </td>
+                      <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <div class="flex justify-end items-center space-x-3">
+                          <form method="POST" class="inline">
+                            <input
+                              type="hidden"
+                              name="action"
+                              value="toggle_featured"
+                            />
+                            <input type="hidden" name="id" value={menu.id} />
+                            <button
+                              type="submit"
+                              class="text-tijuana-yellow hover:text-amber-500 transition-colors"
+                              title={
+                                menu.is_featured
+                                  ? "Quitar de destacados"
+                                  : "Destacar en inicio"
+                              }
+                            >
+                              {menu.is_featured ? (
+                                <svg
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  class="h-6 w-6 fill-current"
+                                  viewBox="0 0 24 24"
+                                >
+                                  <path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z" />
+                                </svg>
+                              ) : (
+                                <svg
+                                  xmlns="http://www.w3.org/2000/svg"
+                                  class="h-6 w-6"
+                                  fill="none"
+                                  viewBox="0 0 24 24"
+                                  stroke="currentColor"
+                                  stroke-width="2"
+                                >
+                                  <path
+                                    stroke-linecap="round"
+                                    stroke-linejoin="round"
+                                    d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118l-3.976-2.888c-.784-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
+                                  />
+                                </svg>
+                              )}
+                            </button>
+                          </form>
+                          <a
+                            href={`/admin/editar/${menu.id}`}
+                            class="text-gray-300 hover:text-white transition-colors"
+                          >
+                            Editar
+                          </a>
+                          <form
+                            method="POST"
+                            class="inline"
+                            onsubmit="return confirm('¿Estás seguro de que deseas eliminar este menú?');"
+                          >
+                            <input type="hidden" name="action" value="delete" />
+                            <input type="hidden" name="id" value={menu.id} />
+                            <button
+                              type="submit"
+                              class="text-tijuana-red hover:text-red-700 transition-colors"
+                            >
+                              Eliminar
+                            </button>
+                          </form>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const searchInput = document.getElementById("searchInputAdmin");
+    const catFilter = document.getElementById("categoryFilterAdmin");
+    const rows = document.querySelectorAll(".menu-row-admin");
+
+    function filterAdminTable() {
+      if (!searchInput || !catFilter) return;
+      const searchVal = searchInput.value.toLowerCase();
+      const catVal = catFilter.value;
+
+      rows.forEach((row) => {
+        const name = row.getAttribute("data-name");
+        const category = row.getAttribute("data-category");
+
+        const matchesSearch = name.includes(searchVal);
+        const matchesCat = catVal === "all" || catVal === category;
+
+        if (matchesSearch && matchesCat) {
+          (row as HTMLElement).style.display = "";
+        } else {
+          (row as HTMLElement).style.display = "none";
+        }
+      });
+    }
+
+    if (searchInput) searchInput.addEventListener("input", filterAdminTable);
+    if (catFilter) catFilter.addEventListener("change", filterAdminTable);
+
+    // Toggle form
+    const toggleBtn = document.getElementById("toggleFormBtn");
+    const closeBtn = document.getElementById("closeFormBtn");
+    const formContainer = document.getElementById("addProductContainer");
+
+    if (toggleBtn && formContainer) {
+      toggleBtn.addEventListener("click", () => {
+        formContainer.classList.toggle("hidden");
+      });
+    }
+
+    if (closeBtn && formContainer) {
+      closeBtn.addEventListener("click", () => {
+        formContainer.classList.add("hidden");
+      });
+    }
+  </script>
+</Layout>

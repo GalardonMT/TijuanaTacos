@@ -1,0 +1,21 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Navbar from '../components/Navbar.astro';
+import Hero from '../components/Hero.astro';
+import AboutUs from '../components/AboutUs.astro';
+import MenuGrid from '../components/MenuGrid.astro';
+import Footer from '../components/Footer.astro';
+---
+
+<Layout 
+	title="Tijuana TACOS - Auténtico Sabor Mexicano en Chile" 
+	description="Ven a probar los mejores tacos al pastor, quesadillas y burritos. El verdadero sazón callejero de México, ahora en Chile."
+>
+	<Navbar />
+	<main class="flex-grow w-full flex flex-col">
+		<Hero />
+		<AboutUs />
+		<MenuGrid />
+	</main>
+	<Footer />
+</Layout>

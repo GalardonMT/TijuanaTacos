@@ -1,0 +1,72 @@
+---
+// Componente Navbar.astro
+const pathname = Astro.url.pathname;
+const isHome = pathname === '/' || pathname === '/index.html';
+
+const navLinks = [
+  { name: 'Inicio', hash: '#inicio' },
+  { name: 'Nosotros', hash: '#nosotros' },
+  { name: 'Menú', hash: '#menu' },
+  { name: 'Contacto', hash: '#contacto' }
+];
+
+function getLink(hash) {
+  return isHome ? hash : `/${hash}`;
+}
+---
+
+<header class="fixed top-0 left-0 w-full z-50 bg-black/80 backdrop-blur-md border-b border-gray-800 transition-all duration-300">
+  <div class="max-w-6xl mx-auto px-6 h-20 flex items-center justify-between">
+    <!-- Logo -->
+    <a href={getLink('#inicio')} class="text-2xl font-black text-white hover:text-tijuana-yellow transition-colors duration-300">
+      Tijuana <span class="text-tijuana-red">TACOS</span>
+    </a>
+
+    <!-- Menú Desktop -->
+    <nav class="hidden md:flex items-center gap-8">
+      {navLinks.map(link => (
+        <a href={getLink(link.hash)} class="text-sm font-semibold text-gray-300 hover:text-white transition-colors duration-200">{link.name}</a>
+      ))}
+      <a href="https://wa.me/56900000000" target="_blank" rel="noopener noreferrer" class="px-5 py-2.5 bg-tijuana-red hover:bg-tijuana-red-dark text-white text-sm font-bold rounded-full transition-colors shadow-lg hover:shadow-tijuana-red/30">
+        Pedir ahora
+      </a>
+    </nav>
+
+    <!-- Botón Menú Mobile -->
+    <button id="mobile-menu-btn" class="md:hidden text-gray-300 hover:text-white focus:outline-none" aria-label="Abrir menú">
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+      </svg>
+    </button>
+  </div>
+
+  <!-- Menú Mobile Desplegable -->
+  <div id="mobile-menu" class="md:hidden hidden bg-gray-900 border-b border-gray-800 shadow-xl absolute w-full">
+    <nav class="flex flex-col px-6 py-6 space-y-4">
+      {navLinks.map(link => (
+        <a href={getLink(link.hash)} class="mobile-link block text-lg font-medium text-gray-300 hover:text-white border-b border-gray-800 pb-2">{link.name}</a>
+      ))}
+      <a href="https://wa.me/56900000000" target="_blank" rel="noopener noreferrer" class="mobile-link inline-block w-full py-3 text-center bg-tijuana-green hover:bg-green-600 text-white font-bold rounded-lg mt-4 transition-colors">
+        Hacer un Pedido
+      </a>
+    </nav>
+  </div>
+</header>
+
+<script>
+  const btn = document.getElementById('mobile-menu-btn');
+  const menu = document.getElementById('mobile-menu');
+  const links = document.querySelectorAll('.mobile-link');
+
+  if (btn && menu) {
+    btn.addEventListener('click', () => {
+      menu.classList.toggle('hidden');
+    });
+  }
+
+  links.forEach(link => {
+    link.addEventListener('click', () => {
+      if(menu) menu.classList.add('hidden');
+    });
+  });
+</script>

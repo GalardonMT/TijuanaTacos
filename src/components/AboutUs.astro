@@ -1,0 +1,35 @@
+---
+// Componente AboutUs.astro
+---
+
+<section id="nosotros" class="py-20 bg-[#0a0a0a]">
+  <div class="max-w-6xl mx-auto px-6">
+    <div class="flex flex-col md:flex-row items-center gap-12">
+      <!-- Imagen -->
+      <div class="w-full md:w-1/2">
+        <div class="relative group rounded-2xl overflow-hidden shadow-2xl shadow-tijuana-red/10">
+          <img 
+            src="https://images.unsplash.com/photo-1551504734-5ee1c4a1479b?ixlib=rb-4.0.3&auto=format&fit=crop&w=800&q=80" 
+            alt="Preparación de tacos" 
+            class="w-full h-[400px] object-cover transition-transform duration-700 group-hover:scale-110"
+          />
+          <div class="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
+        </div>
+      </div>
+      
+      <!-- Texto -->
+      <div class="w-full md:w-1/2 space-y-6">
+        <h2 class="text-3xl md:text-5xl font-extrabold text-white relative inline-block">
+          Nuestra Historia
+          <span class="absolute -bottom-2 left-0 w-1/3 h-1 bg-tijuana-red rounded-full"></span>
+        </h2>
+        <p class="text-lg text-gray-300 leading-relaxed">
+          En <strong class="text-tijuana-red">Tijuana TACOS</strong>, no solo preparamos comida, compartimos nuestra cultura. Nacimos con la idea de traer el verdadero sazón callejero de México a Chile, usando tortillas recién hechas, salsas que despiertan los sentidos y carnes marinadas a la perfección.
+        </p>
+        <p class="text-lg text-gray-300 leading-relaxed">
+          Cada taco que servimos es una promesa de frescura y autenticidad. ¡Ven a conocernos y descubre por qué somos los favoritos!
+        </p>
+      </div>
+    </div>
+  </div>
+</section>

@@ -1,0 +1,250 @@
+---
+import Layout from "../../../layouts/Layout.astro";
+import db from "../../../lib/db.js";
+import fs from "fs";
+import path from "path";
+
+const { id } = Astro.params;
+let message = "";
+let isError = false;
+
+// Obtener el menú actual
+let menu = null;
+try {
+  menu = db.prepare("SELECT * FROM menus WHERE id = ?").get(id);
+} catch (error) {
+  console.error("Error fetching menu:", error);
+}
+
+// Si no existe, redirigir
+if (!menu) {
+  return Astro.redirect("/admin");
+}
+
+// Procesar formulario POST
+if (Astro.request.method === "POST") {
+  try {
+    const data = await Astro.request.formData();
+    const name = data.get("name")?.toString();
+    const description = data.get("description")?.toString() || "";
+    const price = parseFloat(data.get("price")?.toString() || "0");
+    const categoryIdStr = data.get("category_id")?.toString();
+    const category_id = categoryIdStr ? parseInt(categoryIdStr) : null;
+    const photo = data.get("photo") as File | null;
+
+    let imageUrl = menu.image_url; // Mantener imagen actual por defecto
+
+    if (photo && photo.size > 0) {
+      // 1. Crear nombre de archivo único
+      const fileName = `${Date.now()}-${photo.name.replace(
+        /[^a-zA-Z0-9.]/g,
+        ""
+      )}`;
+      const uploadsDir = path.join(process.cwd(), "public", "uploads");
+      const filePath = path.join(uploadsDir, fileName);
+
+      // 2. Guardar el nuevo archivo
+      const buffer = Buffer.from(await photo.arrayBuffer());
+      fs.writeFileSync(filePath, buffer);
+
+      // 3. Borrar la imagen antigua si existe
+      if (menu.image_url) {
+        const oldFilePath = path.join(process.cwd(), "public", menu.image_url);
+        if (fs.existsSync(oldFilePath)) {
+          fs.unlinkSync(oldFilePath);
+        }
+      }
+
+      imageUrl = `/uploads/${fileName}`;
+    }
+
+    // Actualizar en la base de datos
+    const stmt = db.prepare(`
+      UPDATE menus 
+      SET name = ?, description = ?, price = ?, image_url = ?, category_id = ?
+      WHERE id = ?
+    `);
+
+    stmt.run(name, description, price, imageUrl, category_id, id);
+
+    // Redirigir al inicio de administración
+    return Astro.redirect("/admin?msg=updated");
+  } catch (error) {
+    console.error(error);
+    isError = true;
+    message = "Ocurrió un error al actualizar el menú.";
+  }
+}
+
+const categories = db.prepare('SELECT * FROM categories ORDER BY name ASC').all();
+---
+
+<Layout title={`Editar ${menu.name} - Administración`}>
+  <main
+    class="min-h-screen bg-gray-900 pt-24 pb-12 px-4 sm:px-6 lg:px-8 text-gray-100"
+  >
+    <div class="max-w-4xl mx-auto">
+      <div class="flex items-center gap-4 mb-8">
+        <a
+          href="/admin"
+          class="text-tijuana-yellow hover:text-amber-500 transition-colors flex items-center gap-2"
+        >
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-5 w-5"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+          >
+            <path
+              fill-rule="evenodd"
+              d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z"
+              clip-rule="evenodd"></path>
+          </svg>
+          Volver
+        </a>
+        <h1 class="text-3xl font-bold text-white">
+          Editar Menú: <span class="text-gray-400">{menu.name}</span>
+        </h1>
+      </div>
+
+      {
+        message && (
+          <div
+            class={`p-4 rounded-md mb-8 flex justify-between items-center ${
+              isError
+                ? "bg-red-500/20 text-red-200 border border-red-500/50"
+                : "bg-green-500/20 text-green-200 border border-green-500/50"
+            }`}
+          >
+            <span>{message}</span>
+            <button type="button" onclick="this.parentElement.style.display='none'" class="text-current opacity-70 hover:opacity-100 transition-opacity focus:outline-none ml-4">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+              </svg>
+            </button>
+          </div>
+        )
+      }
+
+      <!-- Formulario para editar menú -->
+      <div class="bg-gray-800 rounded-xl p-6 shadow-xl border border-gray-700">
+        <form method="POST" enctype="multipart/form-data" class="space-y-6">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Nombre -->
+            <div>
+              <label for="name" class="block text-sm font-medium text-gray-300"
+                >Nombre del Plato *</label
+              >
+              <input
+                type="text"
+                name="name"
+                id="name"
+                required
+                value={menu.name}
+                class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              />
+            </div>
+
+            <!-- Precio -->
+            <div>
+              <label for="price" class="block text-sm font-medium text-gray-300"
+                >Precio *</label
+              >
+              <input
+                type="number"
+                name="price"
+                id="price"
+                step="0.01"
+                required
+                value={menu.price}
+                class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              />
+            </div>
+
+            <!-- Categoría -->
+            <div>
+              <label for="category_id" class="block text-sm font-medium text-gray-300"
+                >Categoría (Opcional)</label
+              >
+              <select name="category_id" id="category_id" class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5">
+                <option value="" selected={!menu.category_id}>Sin categoría</option>
+                {categories.map((cat) => (
+                  <option value={cat.id} selected={menu.category_id === cat.id}>{cat.name}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <!-- Descripción -->
+          <div>
+            <label
+              for="description"
+              class="block text-sm font-medium text-gray-300">Descripción</label
+            >
+            <textarea
+              name="description"
+              id="description"
+              rows="4"
+              class="mt-1 block w-full rounded-md bg-gray-700 border-gray-600 text-white shadow-sm focus:border-tijuana-yellow focus:ring-tijuana-yellow p-2.5"
+              >{menu.description}
+            </textarea>
+          </div>
+
+          <!-- Foto -->
+          <div class="space-y-4">
+            <label class="block text-sm font-medium text-gray-300"
+              >Foto Actual</label
+            >
+            {
+              menu.image_url ? (
+                <div class="relative w-48 h-48 rounded-xl overflow-hidden border border-gray-700 shadow-md">
+                  <img
+                    src={menu.image_url}
+                    alt={menu.name}
+                    class="w-full h-full object-cover"
+                  />
+                </div>
+              ) : (
+                <div class="text-sm text-gray-500 italic">
+                  No hay foto disponible
+                </div>
+              )
+            }
+
+            <label
+              for="photo"
+              class="block text-sm font-medium text-gray-300 mt-4"
+              >Actualizar Foto (Opcional)</label
+            >
+            <input
+              type="file"
+              name="photo"
+              id="photo"
+              accept="image/*"
+              class="block w-full text-sm text-gray-400 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-tijuana-yellow file:text-black hover:file:bg-amber-500"
+            />
+            <p class="text-xs text-gray-500 mt-1">
+              Si subes una nueva foto, la anterior se eliminará automáticamente.
+            </p>
+          </div>
+
+          <!-- Botón Enviar -->
+          <div class="pt-6 flex gap-4">
+            <button
+              type="submit"
+              class="flex-1 flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-bold text-black bg-tijuana-yellow hover:bg-amber-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-tijuana-yellow transition-colors"
+            >
+              Guardar Cambios
+            </button>
+            <a
+              href="/admin"
+              class="flex justify-center py-3 px-6 border border-gray-600 rounded-md shadow-sm text-sm font-medium text-gray-300 bg-transparent hover:bg-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500 transition-colors"
+            >
+              Cancelar
+            </a>
+          </div>
+        </form>
+      </div>
+    </div>
+  </main>
+</Layout>
